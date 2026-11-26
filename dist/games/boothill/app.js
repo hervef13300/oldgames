@@ -44,6 +44,8 @@ let received = 0;
 const save = () => {
   try { localStorage.setItem('boothill:settings', JSON.stringify(prefs)); } catch {}
 };
+const physicalKey = event => event.code.startsWith('Numpad') ? event.code :
+  /^[a-z0-9]$/i.test(event.key) ? event.key.toUpperCase() : event.code;
 const nameOf = key => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Espace' }[key] ??
   String(key).replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Pavé '));
 const text = (id, value) => { if ($(id).textContent !== String(value)) $(id).textContent = value; };
@@ -101,7 +103,7 @@ function markAudio() {
   for (const control of ['music', 'effects']) {
     $(control).setAttribute('aria-pressed', String(prefs[control]));
     const label = control === 'music' ? 'Musique' : 'Tirs';
-    text(control, label + (prefs[control] ? ' : on' : ' : off'));
+    text(control, label + (prefs[control] ? ' : oui' : ' : non'));
   }
 }
 
@@ -392,19 +394,20 @@ for (const control of ['music', 'effects']) {
   };
 }
 window.addEventListener('keydown', event => {
+  const key = physicalKey(event);
   if (capture && $('preferences').open) {
     event.preventDefault();
     if (event.key === 'Escape') {
       capture = null;
       text('binding-status', 'Modification annulée.');
     } else if (!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey &&
-      /^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|Numpad[0-9])$/.test(event.code)) {
-      const duplicate = Object.keys(prefs.keys).find(key => key !== capture && prefs.keys[key] === event.code);
+      /^([A-Z0-9]|Arrow(Up|Down|Left|Right)|Space|Numpad[0-9])$/.test(key)) {
+      const duplicate = Object.keys(prefs.keys).find(action => action !== capture && prefs.keys[action] === key);
       if (duplicate) {
         text('binding-status', 'Cette touche commande déjà « ' + labels[duplicate] + ' ».');
         return;
       }
-      prefs.keys[capture] = event.code;
+      prefs.keys[capture] = key;
       capture = null;
       text('binding-status', 'Touche enregistrée.');
       save();
@@ -412,12 +415,12 @@ window.addEventListener('keydown', event => {
     }
     return;
   }
-  if (eligible() && Object.values(prefs.keys).includes(event.code) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  if (eligible() && Object.values(prefs.keys).includes(key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
-    pressed.add(event.code);
+    pressed.add(key);
   }
 }, { capture: true });
-window.addEventListener('keyup', event => pressed.delete(event.code));
+window.addEventListener('keyup', event => pressed.delete(physicalKey(event)));
 window.addEventListener('blur', () => pressed.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden) pressed.clear(); });
 
