@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b1514">
+  <meta name="description" content="Duel western pixel art. Jouez en solo contre des bots ou jusqu’à huit dans un salon en ligne.">
+  <title>Boot Hill — Duel au crépuscule</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-online-url="https://boothill.hervef.chatgpt.site/">
+<main>
+  <header class="toolbar">
+    <a href="../../">Oldgames</a>
+    <div class="tools">
+      <button id="settings" type="button">Réglages</button>
+      <button id="fullscreen" type="button" aria-label="Plein écran">⛶ <span>Plein écran</span></button>
+    </div>
+  </header>
+  <section id="cabinet" aria-label="Boot Hill">
+    <div class="scoreboard" aria-label="Score">
+      <div class="team copper"><span>Cuivre</span><strong id="copper">00</strong></div>
+      <div class="clock"><span id="round">PREMIER À 5</span><strong id="timer">45</strong></div>
+      <div class="team sage"><strong id="sage">00</strong><span>Sauge</span></div>
+    </div>
+    <div class="stage">
+      <canvas id="arena" width="320" height="144" aria-label="Arène pixel art du duel"></canvas>
+      <div id="menu" class="overlay">
+        <div class="plate">
+          <p class="subtitle">DUEL AU CRÉPUSCULE</p>
+          <h1>BOOT HILL</h1>
+          <p class="intro">45 secondes. Deux équipes. Une manche à la fois.</p>
+          <div class="actions">
+            <button id="solo-menu" class="primary" type="button">Jouer en solo</button>
+            <button id="online-menu" type="button">Multijoueur</button>
+          </div>
+        </div>
+      </div>
+      <div id="setup" class="overlay" hidden>
+        <form id="setup-form" class="panel">
+          <h2 id="setup-title"></h2>
+          <div id="online-fields" class="fields" hidden>
+            <label>Pseudo<input id="name" maxlength="18" placeholder="Cowboy" autocomplete="nickname"></label>
+            <label>Code du salon<input id="code" maxlength="6" placeholder="Pour rejoindre" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+          </div>
+          <div class="fields">
+            <label>Joueurs par équipe<select id="size"><option value="1">1 contre 1</option><option value="2">2 contre 2</option><option value="3">3 contre 3</option><option value="4">4 contre 4</option></select></label>
+            <label>Bots<select id="difficulty"><option value="easy">Facile</option><option value="normal" selected>Normal</option><option value="hard">Difficile</option></select></label>
+          </div>
+          <div class="actions">
+            <button id="setup-back" type="button">Retour</button>
+            <button id="join" type="button" hidden>Rejoindre</button>
+            <button id="start" class="primary" type="submit"></button>
+          </div>
+          <p id="setup-status" role="status" class="notice"></p>
+        </form>
+      </div>
+      <div id="lobby" class="overlay" hidden>
+        <div class="panel">
+          <h2>Salon <span id="room-code"></span></h2>
+          <p id="lobby-info" class="notice"></p>
+          <div class="fields roster">
+            <div><strong class="copper">Cuivre</strong><ul id="west"></ul></div>
+            <div><strong class="sage">Sauge</strong><ul id="east"></ul></div>
+          </div>
+          <div class="actions">
+            <button id="leave" type="button">Quitter</button>
+            <button id="copy" type="button">Copier le lien</button>
+            <button id="switch" type="button">Changer de camp</button>
+            <button id="launch" class="primary" type="button">Lancer</button>
+          </div>
+          <p id="lobby-status" role="status" class="notice"></p>
+        </div>
+      </div>
+      <div id="banner" class="banner" hidden></div>
+      <div id="finish" class="overlay" hidden>
+        <div class="panel">
+          <h2 id="finish-title"></h2>
+          <p id="finish-score"></p>
+          <div class="actions">
+            <button id="finish-leave" type="button">Quitter</button>
+            <button id="replay" class="primary" type="button">Rejouer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="console">
+      <div id="controls-hint"></div>
+      <div class="tools">
+        <button id="music" aria-pressed="true" type="button">Musique</button>
+        <button id="effects" aria-pressed="true" type="button">Tirs</button>
+        <button id="exit" type="button" hidden>Quitter</button>
+      </div>
+    </div>
+    <p id="game-status" role="status" class="notice"></p>
+  </section>
+  <footer><span>ARCADE WESTERN · ALPHA</span><span>Clavier · Solo et salons en ligne</span></footer>
+</main>
+<dialog id="preferences">
+  <form method="dialog" class="panel">
+    <h2>Réglages</h2>
+    <p>Choisissez une commande puis appuyez sur la touche souhaitée.</p>
+    <div id="bindings"></div>
+    <p id="binding-status" class="notice" role="status"></p>
+    <div class="actions"><button id="reset" type="button">Touches par défaut</button><button class="primary">Fermer</button></div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
