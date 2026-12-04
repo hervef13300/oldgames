@@ -1,4 +1,4 @@
-import { KEY, RELOAD, ROOM_CODE, STEP, TEAMS, TARGET, newMatch, soloRoster, tick } from './game.js';
+import { KEY, RELOAD, ROOM_CODE, STEP, TEAMS, TARGET, newMatch, soloRoster, teamSizes, tick } from './game.js';
 import { GameAudio } from './audio.js';
 import { makeRenderer } from './render.js';
 import { OnlineView } from './online.js';
@@ -52,6 +52,10 @@ const physicalKey = event => event.code.startsWith('Numpad') ? event.code :
 const nameOf = key => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Espace' }[key] ??
   String(key).replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Pavé '));
 const text = (id, value) => { if ($(id).textContent !== String(value)) $(id).textContent = value; };
+const selectedFormat = () => {
+  const value = $('size').value;
+  return value === '4v2' ? value : Number(value);
+};
 const eligible = () => mode && screen === 'arena' && !$('preferences').open;
 const mask = () => eligible() ? Object.keys(KEY).reduce((value, action) =>
   value | (action !== 'fire' && pressed.has(prefs.keys[action]) ? KEY[action] : 0), 0) : 0;
@@ -116,7 +120,7 @@ function markAudio() {
 function startSolo() {
   audio.unlock();
   mode = 'solo';
-  game = newMatch(soloRoster(Number($('size').value)), $('difficulty').value);
+  game = newMatch(soloRoster(selectedFormat()), $('difficulty').value);
   seen = 0;
   sparks = [];
   accumulator = 0;
@@ -163,9 +167,12 @@ function accept(result, transit = 0) {
 
 function paintLobby() {
   text('room-code', room.code);
-  text('lobby-info', room.members.length + ' / ' + (room.size * 2) + ' joueurs · Les places libres seront occupées par des bots.');
+  const capacity = room.teamSizes ?? teamSizes(room.size);
+  text('lobby-info', capacity.join(' contre ') + ' · Les places libres seront occupées par des bots.');
   for (const [team, id] of ['west', 'east'].entries()) {
-    $(id).replaceChildren(...room.members.filter(player => player.team === team).map(player => {
+    const players = room.members.filter(player => player.team === team);
+    text(id + '-label', TEAMS[team] + ' · ' + players.length + ' / ' + capacity[team]);
+    $(id).replaceChildren(...players.map(player => {
       const line = document.createElement('li');
       line.textContent = player.name + (player.id === room.you ? ' (vous)' : '') + (player.id === room.host ? ' · hôte' : '');
       return line;
@@ -227,7 +234,7 @@ async function enter(action) {
   try {
     const result = await request({
       action, name: $('name').value, code: $('code').value.trim().toUpperCase(),
-      size: Number($('size').value), difficulty: $('difficulty').value,
+      size: selectedFormat(), difficulty: $('difficulty').value,
     });
     mode = 'online';
     generation++;

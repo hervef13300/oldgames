@@ -44,7 +44,7 @@
             <label>Code du salon (6 caractères)<input id="code" maxlength="6" placeholder="Vide = code automatique" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
           </div>
           <div class="fields">
-            <label>Joueurs par équipe<select id="size"><option value="1">1 contre 1</option><option value="2">2 contre 2</option><option value="3">3 contre 3</option><option value="4">4 contre 4</option></select></label>
+            <label>Format<select id="size"><option value="1">1 contre 1</option><option value="2">2 contre 2</option><option value="3">3 contre 3</option><option value="4">4 contre 4</option><option value="4v2">4 contre 2</option></select></label>
             <label>Bots<select id="difficulty"><option value="easy">Facile</option><option value="normal" selected>Normal</option><option value="hard">Difficile</option></select></label>
           </div>
           <div class="actions">
@@ -60,8 +60,8 @@
           <h2>Salon <span id="room-code"></span></h2>
           <p id="lobby-info" class="notice"></p>
           <div class="fields roster">
-            <div><strong class="copper">Cuivre</strong><ul id="west"></ul></div>
-            <div><strong class="sage">Sauge</strong><ul id="east"></ul></div>
+            <div><strong id="west-label" class="copper">Cuivre</strong><ul id="west"></ul></div>
+            <div><strong id="east-label" class="sage">Sauge</strong><ul id="east"></ul></div>
           </div>
           <div class="actions">
             <button id="leave" type="button">Quitter</button>

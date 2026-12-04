@@ -9,6 +9,12 @@ export const ROOM_CODE = /^[A-Z0-9]{6}$/;
 export const KEY = { up: 1, down: 2, left: 4, right: 8, fire: 16 };
 export const TEAMS = ['Cuivre', 'Sauge'];
 
+export function teamSizes(format) {
+  if (format === '4v2') return [4, 2];
+  const size = [1, 2, 3, 4].includes(format) ? format : 1;
+  return [size, size];
+}
+
 const obstacles = [
   [156, 76, 9, 11, 3, 'wagon'], [156, 116, 9, 11, 3, 'wagon'],
   [126, 92, 5, 8, 2, 'cactus'], [185, 102, 5, 8, 2, 'cactus'],
@@ -145,9 +151,14 @@ export function tick(game, inputs = {}, shots = {}) {
   }
   moveBullets(game, dt);
   const health = [0, 0];
-  for (const player of game.players) health[player.team] += player.hp;
+  const players = [0, 0];
+  for (const player of game.players) {
+    health[player.team] += player.hp;
+    players[player.team]++;
+  }
   if (!health[0] || !health[1] || !game.left) {
-    const winner = health[0] === health[1] ? null : Number(health[1] > health[0]);
+    const advantage = health[0] * players[1] - health[1] * players[0];
+    const winner = advantage === 0 ? null : Number(advantage < 0);
     if (winner !== null) game.score[winner]++;
     game.result = { winner, match: game.score.includes(TARGET) };
     game.break = 2.6;
@@ -155,8 +166,9 @@ export function tick(game, inputs = {}, shots = {}) {
   }
 }
 
-export function soloRoster(size) {
-  return [{ id: 'solo', name: 'Vous', team: 0, bot: false }, ...botRoster([size - 1, size])];
+export function soloRoster(format) {
+  const [copper, sage] = teamSizes(format);
+  return [{ id: 'solo', name: 'Vous', team: 0, bot: false }, ...botRoster([copper - 1, sage])];
 }
 
 export function botRoster(count) {
