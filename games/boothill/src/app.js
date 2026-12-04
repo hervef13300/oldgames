@@ -1,6 +1,7 @@
-import { KEY, STEP, TEAMS, TARGET, newMatch, soloRoster, tick } from './game.js';
+import { KEY, RELOAD, ROOM_CODE, STEP, TEAMS, TARGET, newMatch, soloRoster, tick } from './game.js';
 import { GameAudio } from './audio.js';
 import { makeRenderer } from './render.js';
+import { OnlineView } from './online.js';
 
 const $ = id => document.getElementById(id);
 const defaults = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', fire: 'Space' };
@@ -37,9 +38,11 @@ let seen = 0;
 let sparks = [];
 let lastFrame = performance.now();
 let accumulator = 0;
-let visual = null;
-let previous = null;
-let received = 0;
+const onlineView = new OnlineView();
+let soloShot = false;
+let fire = 0;
+let fireRound = 0;
+let lastLocalShot = -Infinity;
 
 const save = () => {
   try { localStorage.setItem('boothill:settings', JSON.stringify(prefs)); } catch {}
@@ -51,10 +54,13 @@ const nameOf = key => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', Arr
 const text = (id, value) => { if ($(id).textContent !== String(value)) $(id).textContent = value; };
 const eligible = () => mode && screen === 'arena' && !$('preferences').open;
 const mask = () => eligible() ? Object.keys(KEY).reduce((value, action) =>
-  value | (pressed.has(prefs.keys[action]) ? KEY[action] : 0), 0) : 0;
+  value | (action !== 'fire' && pressed.has(prefs.keys[action]) ? KEY[action] : 0), 0) : 0;
 
 function show(id) {
-  if (screen !== id) pressed.clear();
+  if (screen !== id) {
+    pressed.clear();
+    soloShot = false;
+  }
   screen = id;
   for (const overlay of overlays) $(overlay).hidden = overlay !== id;
   $('exit').hidden = id !== 'arena';
@@ -69,7 +75,7 @@ function showSetup(type) {
   $('join').hidden = !online;
   text('setup-title', online ? 'Multijoueur' : 'Partie solo');
   text('start', online ? 'Créer un salon' : 'Lancer la partie');
-  text('setup-status', online ? 'Créez un salon ou rejoignez vos amis avec leur code.' : 'Vous jouez dans l’équipe Cuivre. Les bots complètent les équipes.');
+  text('setup-status', online ? 'Créez avec votre code ou laissez-le vide. Pour rejoindre des amis, saisissez leur code puis cliquez sur Rejoindre.' : 'Vous jouez dans l’équipe Cuivre. Les bots complètent les équipes.');
 }
 
 function paintKeys() {
@@ -96,7 +102,7 @@ function paintKeys() {
     box.textContent = nameOf(key);
     return box;
   });
-  hint.replaceChildren(...keycaps.slice(0, 4).flatMap(key => [key, ' ']), 'Déplacer · ', keycaps[4], ' Tirer');
+  hint.replaceChildren(...keycaps.slice(0, 4).flatMap(key => [key, ' ']), 'Déplacer · ', keycaps[4], ' Tirer · un appui par tir');
 }
 
 function markAudio() {
@@ -137,7 +143,8 @@ async function request(data) {
   return result;
 }
 
-function accept(result) {
+function accept(result, transit = 0) {
+  const previous = game;
   room = { ...result, token: result.token ?? room?.token };
   game = room.game;
   if (!game) {
@@ -145,13 +152,12 @@ function accept(result) {
     paintLobby();
     return;
   }
-  if (game.seq < seen || (visual && game.time < visual.time)) {
+  if (game.time < (previous?.time ?? 0)) {
     seen = 0;
     sparks = [];
-    visual = null;
+    lastLocalShot = -Infinity;
   }
-  previous = visual;
-  received = performance.now();
+  onlineView.accept(game, room.you, performance.now(), transit, result.stateAge ?? 0);
   show(game.result?.match ? 'finish' : 'arena');
 }
 
@@ -181,11 +187,16 @@ function schedulePoll(delay) {
   poll = setTimeout(async () => {
     if (version !== generation || !room || busy) return;
     const currentRoom = room;
-    polling = request({ action: 'sync', code: room.code, token: room.token, mask: mask() });
+    const sentAt = performance.now();
+    const round = game?.round ?? 0;
+    polling = request({
+      action: 'sync', code: room.code, token: room.token, mask: mask(),
+      round, fire: fireRound === round ? fire : 0,
+    });
     try {
       const result = await polling;
       if (version !== generation) return;
-      accept(result);
+      accept(result, performance.now() - sentAt);
       failureCount = 0;
       text('game-status', '');
     } catch (error) {
@@ -201,7 +212,8 @@ function schedulePoll(delay) {
     } finally {
       polling = null;
       if (version === generation && !busy && currentRoom.code === room?.code) {
-        schedulePoll(failureCount ? 550 : (screen === 'arena' ? 80 : 450));
+        const interval = screen === 'arena' ? 80 : 450;
+        schedulePoll(failureCount ? 550 : Math.max(0, interval - (performance.now() - sentAt)));
       }
     }
   }, delay);
@@ -236,8 +248,10 @@ function reset() {
   room = null;
   mode = null;
   game = null;
-  visual = null;
-  previous = null;
+  onlineView.reset();
+  fire = 0;
+  fireRound = 0;
+  lastLocalShot = -Infinity;
   seen = 0;
   failureCount = 0;
   sparks = [];
@@ -291,16 +305,23 @@ function paintMatch(state) {
   }
 }
 
-function interpolate(state, now) {
-  if (!previous || previous.round !== state.round) return state;
-  const progress = Math.min(1, (now - received) / 110);
-  return {
-    ...state,
-    players: state.players.map(p => {
-      const last = previous.players.find(other => other.id === p.id);
-      return last ? { ...p, x: last.x + (p.x - last.x) * progress, y: last.y + (p.y - last.y) * progress } : p;
-    }),
-  };
+function sendInput() {
+  if (mode === 'online' && room && !polling && !busy) schedulePoll(0);
+}
+
+function pullTrigger() {
+  if (!game || game.ready || game.result) return;
+  if (mode === 'solo') {
+    soloShot = true;
+    return;
+  }
+  if (!game.players.find(player => player.id === room.you)?.hp) return;
+  const now = performance.now();
+  if (now - lastLocalShot < RELOAD * 1000) return;
+  lastLocalShot = now;
+  fire++;
+  fireRound = game.round;
+  audio.play('shot');
 }
 
 function frame(now) {
@@ -309,7 +330,8 @@ function frame(now) {
   if (mode === 'solo' && game && !$('preferences').open && screen === 'arena') {
     accumulator += elapsed;
     while (accumulator >= STEP) {
-      tick(game, { solo: mask() });
+      tick(game, { solo: mask() }, { solo: soloShot });
+      soloShot = false;
       accumulator -= STEP;
     }
     if (game.result?.match) show('finish');
@@ -318,13 +340,14 @@ function frame(now) {
     for (const event of game.events) {
       if (event.id <= seen) continue;
       seen = event.id;
-      if (event.type === 'shot' || event.type === 'hit' || event.type === 'cover') audio.play(event.type);
+      const localShot = mode === 'online' && event.type === 'shot' && event.player === room.you;
+      if (!localShot && (event.type === 'shot' || event.type === 'hit' || event.type === 'cover')) audio.play(event.type);
       if (event.type === 'hit' || event.type === 'cover') sparks.push({ ...event, at: now });
     }
     sparks = sparks.filter(spark => now - spark.at < 260);
   }
   paintMatch(game);
-  visual = mode === 'online' && game ? interpolate(game, now) : game;
+  const visual = mode === 'online' && game ? onlineView.frame(room.you, now, mask(), now - lastLocalShot < 110) : game;
   draw(visual ?? preview, room?.you ?? (mode === 'solo' ? 'solo' : null), sparks);
   requestAnimationFrame(frame);
 }
@@ -344,7 +367,7 @@ $('setup-back').onclick = reset;
 $('setup-form').onsubmit = event => {
   event.preventDefault();
   if (chosen === 'solo') startSolo();
-  else enter($('code').value.trim() ? 'join' : 'create');
+  else enter('create');
 };
 $('join').onclick = () => enter('join');
 $('launch').onclick = () => roomAction('launch');
@@ -363,7 +386,7 @@ $('copy').onclick = async () => {
 };
 $('settings').onclick = () => {
   audio.unlock();
-  pressed.clear();
+  releaseInputs();
   $('preferences').showModal();
 };
 $('preferences').addEventListener('close', () => {
@@ -417,16 +440,26 @@ window.addEventListener('keydown', event => {
   }
   if (eligible() && Object.values(prefs.keys).includes(key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
+    if (event.repeat || pressed.has(key)) return;
     pressed.add(key);
+    if (key === prefs.keys.fire) pullTrigger();
+    sendInput();
   }
 }, { capture: true });
-window.addEventListener('keyup', event => pressed.delete(physicalKey(event)));
-window.addEventListener('blur', () => pressed.clear());
-document.addEventListener('visibilitychange', () => { if (document.hidden) pressed.clear(); });
+window.addEventListener('keyup', event => {
+  if (pressed.delete(physicalKey(event))) sendInput();
+});
+function releaseInputs() {
+  pressed.clear();
+  soloShot = false;
+  sendInput();
+}
+window.addEventListener('blur', releaseInputs);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseInputs(); });
 
 paintKeys();
 markAudio();
-if (!hostedGame && invite && /^[2-9A-Z]{6}$/i.test(invite)) {
+if (!hostedGame && invite && ROOM_CODE.test(invite.toUpperCase())) {
   showSetup('online');
   $('code').value = invite.toUpperCase();
 } else if (!hostedGame && new URL(location.href).searchParams.get('mode') === 'online') showSetup('online');

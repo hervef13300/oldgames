@@ -4,6 +4,8 @@ export const TOP = 63;
 export const STEP = 1 / 40;
 export const DURATION = 45;
 export const TARGET = 5;
+export const RELOAD = 0.4;
+export const ROOM_CODE = /^[A-Z0-9]{6}$/;
 export const KEY = { up: 1, down: 2, left: 4, right: 8, fire: 16 };
 export const TEAMS = ['Cuivre', 'Sauge'];
 
@@ -39,8 +41,10 @@ function nextRound(game, roster = game.players) {
   game.break = 0;
 }
 
-function event(game, type, x, y) {
-  game.events.push({ id: ++game.seq, type, x, y });
+function event(game, type, x, y, player) {
+  const id = ++game.seq;
+  game.events.push({ id, type, x, y, player });
+  return id;
   if (game.events.length > 32) game.events.shift();
 }
 
@@ -66,7 +70,7 @@ function botInput(game, player) {
   return input;
 }
 
-function move(game, player, input, dt) {
+export function movePlayer(game, player, input, dt) {
   const dx = Number(Boolean(input & KEY.right)) - Number(Boolean(input & KEY.left));
   const dy = Number(Boolean(input & KEY.down)) - Number(Boolean(input & KEY.up));
   const speed = player.bot ? { easy: 25, normal: 36, hard: 49 }[game.difficulty] : 52;
@@ -75,13 +79,14 @@ function move(game, player, input, dt) {
   const y = clamp(player.y + dy * stride, TOP + 4, HEIGHT - 8);
   if (!game.cover.some(box => box.hp && overlaps(x, player.y, box, 4, 3))) player.x = x;
   if (!game.cover.some(box => box.hp && overlaps(player.x, y, box, 4, 3))) player.y = y;
-  if ((input & KEY.fire) && player.cooldown <= 0) {
-    const direction = player.team ? -1 : 1;
-    game.bullets.push({ x: player.x + direction * 7, y: player.y, direction, team: player.team });
-    player.cooldown = player.bot ? { easy: 0.93, normal: 0.66, hard: 0.48 }[game.difficulty] : 0.40;
-    player.shot = 0.11;
-    event(game, 'shot', player.x, player.y);
-  }
+}
+
+function shoot(game, player) {
+  const direction = player.team ? -1 : 1;
+  const id = event(game, 'shot', player.x, player.y, player.id);
+  game.bullets.push({ id, x: player.x + direction * 7, y: player.y, direction, team: player.team });
+  player.cooldown = player.bot ? { easy: 0.93, normal: 0.66, hard: 0.48 }[game.difficulty] : RELOAD;
+  player.shot = 0.11;
 }
 
 function moveBullets(game, dt) {
@@ -111,7 +116,7 @@ function moveBullets(game, dt) {
   });
 }
 
-export function tick(game, inputs = {}) {
+export function tick(game, inputs = {}, shots = {}) {
   const dt = STEP;
   if (game.result?.match) return;
   game.time += dt;
@@ -122,6 +127,7 @@ export function tick(game, inputs = {}) {
   }
   if (game.ready > 0) {
     game.ready = Math.max(0, game.ready - dt);
+    for (const player of game.players) player.trigger = Boolean(inputs[player.id] & KEY.fire);
     return;
   }
   game.left = Math.max(0, game.left - dt);
@@ -130,7 +136,12 @@ export function tick(game, inputs = {}) {
     player.cooldown -= dt;
     player.shot = Math.max(0, player.shot - dt);
     player.hit = Math.max(0, player.hit - dt);
-    move(game, player, player.bot ? botInput(game, player) : (inputs[player.id] ?? 0), dt);
+    const input = player.bot ? botInput(game, player) : (inputs[player.id] ?? 0);
+    const held = Boolean(input & KEY.fire);
+    const firing = player.bot ? held : shots[player.id] || (held && !player.trigger);
+    player.trigger = held;
+    movePlayer(game, player, input, dt);
+    if (firing && player.cooldown <= 0) shoot(game, player);
   }
   moveBullets(game, dt);
   const health = [0, 0];
